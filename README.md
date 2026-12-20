@@ -90,11 +90,13 @@ gcloud run deploy sixhour --source . --region asia-south1 --allow-unauthenticate
   --set-secrets GEMINI_API_KEY=gemini-api-key:latest
 ```
 
+Rate limits key on the caller address the platform reports: `x-real-ip` on Vercel, the last `x-forwarded-for` hop on Cloud Run (both auto-detected). On any other host the socket address is used; set `TRUSTED_PROXY=vercel|cloudrun|forwarded` only when a proxy you control sets that header.
+
 Region `asia-south1` (Mumbai) keeps processing in India, which matters for the CERT-In requirement to keep logs within Indian jurisdiction.
 
 ## Status
 
-Working today: privacy gateway, rules engine, Gemini analysis with guardrails, both clocks, three drafts, translation, three sample incidents, file drop, printable incident dossier, the public site with security, privacy and terms pages, 39 tests.
+Working today: privacy gateway, rules engine, Gemini analysis with guardrails, both clocks, three drafts, translation, three sample incidents, file drop, printable incident dossier, the public site with security, privacy and terms pages, 55 tests.
 
 Not built yet: accounts and teams, log connectors (Google Workspace, firewall syslog, Tally server agent), Gemma on the customer's own machine for the privacy gateway, Gemini Live voice intake for the owner at 2 a.m., evidence vault with 180-day retention, filing history.
 

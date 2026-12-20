@@ -3,6 +3,7 @@ import re
 from pathlib import Path
 
 import pytest
+from fastapi import Request
 from fastapi.testclient import TestClient
 
 from sixhour import server
@@ -93,11 +94,49 @@ def test_oversized_request_is_refused_before_parsing(client):
 
 def test_rate_limit(client, monkeypatch):
     monkeypatch.setenv("RATE_LIMIT_ANALYZE", "2")
+    monkeypatch.setenv("TRUSTED_PROXY", "vercel")
     send = lambda ip: client.post("/api/analyze", json={"logs": QUIET_LOG}, headers={"x-real-ip": ip})  # noqa: E731
     assert [send("203.0.113.9").status_code for _ in range(3)] == [200, 200, 429]
     blocked = send("203.0.113.9")
     assert int(blocked.headers["retry-after"]) >= 1 and "content-security-policy" in blocked.headers
     assert send("203.0.113.10").status_code == 200  # another address is unaffected
+
+
+def test_spoofed_ip_headers_are_ignored_without_a_trusted_proxy(client, monkeypatch):
+    for var in ("TRUSTED_PROXY", "VERCEL", "K_SERVICE"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("RATE_LIMIT_ANALYZE", "2")
+    codes = [
+        client.post(
+            "/api/analyze",
+            json={"logs": QUIET_LOG},
+            headers={"x-real-ip": f"198.51.100.{i}", "x-forwarded-for": f"192.0.2.{i}"},
+        ).status_code
+        for i in range(3)
+    ]
+    assert codes == [200, 200, 429]
+
+
+@pytest.mark.parametrize(
+    ("env", "headers", "expected"),
+    [
+        ({"VERCEL": "1"}, {"x-real-ip": "203.0.113.5"}, "203.0.113.5"),
+        ({"K_SERVICE": "sixhour"}, {"x-forwarded-for": "10.0.0.1, 203.0.113.7"}, "203.0.113.7"),
+        ({"K_SERVICE": "sixhour"}, {"x-real-ip": "203.0.113.5"}, "testclient"),
+        ({}, {"x-real-ip": "203.0.113.5", "x-forwarded-for": "203.0.113.7"}, "testclient"),
+    ],
+)
+def test_client_ip_trusts_only_the_platform_header(monkeypatch, env, headers, expected):
+    for var in ("TRUSTED_PROXY", "VERCEL", "K_SERVICE"):
+        monkeypatch.delenv(var, raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    scope = {
+        "type": "http",
+        "headers": [(k.encode(), v.encode()) for k, v in headers.items()],
+        "client": ("testclient", 50000),
+    }
+    assert server.client_ip(Request(scope)) == expected
 
 
 def test_translate_without_key_is_unavailable(client):
