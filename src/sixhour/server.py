@@ -111,14 +111,34 @@ def _limits() -> dict[str, int]:
     }
 
 
+def _proxy_mode() -> str:
+    """Which proxy header to trust. Auto-detects Vercel and Cloud Run; anything else uses the socket."""
+    mode = os.environ.get("TRUSTED_PROXY", "").strip().lower()
+    if mode:
+        return mode
+    if os.environ.get("VERCEL"):
+        return "vercel"
+    if os.environ.get("K_SERVICE"):
+        return "cloudrun"
+    return "none"
+
+
 def client_ip(request: Request) -> str:
-    """The address the hosting platform saw. Vercel sets x-real-ip; Cloud Run appends to x-forwarded-for."""
-    real = request.headers.get("x-real-ip")
-    if real:
-        return real.strip()
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[-1].strip()
+    """The address the hosting platform saw.
+
+    Headers are only trusted where the platform sets them: Vercel overwrites x-real-ip, Cloud Run
+    appends the caller to x-forwarded-for. Elsewhere a client could send either header itself and
+    get a fresh rate-limit bucket per request, so the socket address is used.
+    """
+    mode = _proxy_mode()
+    if mode == "vercel":
+        real = request.headers.get("x-real-ip")
+        if real:
+            return real.strip()
+    elif mode in ("cloudrun", "forwarded"):
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            return forwarded.split(",")[-1].strip()
     return request.client.host if request.client else "unknown"
 
 
